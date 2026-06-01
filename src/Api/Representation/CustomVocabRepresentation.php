@@ -129,21 +129,27 @@ class CustomVocabRepresentation extends AbstractEntityRepresentation
         if (!$itemSet) {
             return null;
         }
-        $result = [];
-        /** @var \Omeka\Api\Representation\ItemRepresentation[] $items */
-        $items = $this->getServiceLocator()->get('Omeka\ApiManager')
-            ->search('items', ['item_set_id' => $itemSet->getId()])
-            ->getContent();
+        $api = $this->getServiceLocator()->get('Omeka\ApiManager');
+        $query = ['item_set_id' => $itemSet->getId()];
         $lang = $this->lang();
-        if (!empty($options['append_id_to_title'])) {
-            $label = $this->getTranslator()->translate('%s (#%s)'); // @translate
-            foreach ($items as $item) {
-                $itemId = $item->id();
-                $result[$itemId] = sprintf($label, $item->displayTitle(null, $lang), $itemId);
+        if ($lang) {
+            // The title in the language of the vocab requires the values.
+            $result = [];
+            foreach ($api->search('items', $query)->getContent() as $item) {
+                $result[$item->id()] = $item->displayTitle(null, $lang);
             }
         } else {
-            foreach ($items as $item) {
-                $result[$item->id()] = $item->displayTitle(null, $lang);
+            // The stored titles are fetched in a single scalar query.
+            $untitled = $this->getTranslator()->translate('[Untitled]');
+            $result = array_map(
+                fn ($title) => (string) $title === '' ? $untitled : $title,
+                $api->search('items', $query, ['returnScalar' => 'title'])->getContent()
+            );
+        }
+        if (!empty($options['append_id_to_title'])) {
+            $label = $this->getTranslator()->translate('%1$s (#%2$s)'); // @translate
+            foreach ($result as $itemId => $title) {
+                $result[$itemId] = sprintf($label, $title, $itemId);
             }
         }
         natcasesort($result);
