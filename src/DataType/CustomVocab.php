@@ -175,7 +175,7 @@ class CustomVocab implements DataTypeWithOptionsInterface, ValueAnnotatingInterf
             }
             return $view->hyperlink($uriLabel, $uri, ['target' => '_blank']);
         }
-        return nl2br($view->escapeHtml($value->value()));
+        return nl2br($view->escapeHtml((string) $value->value()));
     }
 
     public function getJsonLd(ValueRepresentation $value)
