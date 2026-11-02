@@ -11,9 +11,9 @@ class CustomVocabFactory implements AbstractFactoryInterface
     /**
      * The data types are not shared, so the vocabs are read once by request.
      *
-     * @var array Representations or false when not found, by id.
+     * @var array|null Representations or false when not found, by id.
      */
-    protected $vocabs = [];
+    protected $vocabs;
 
     public function canCreate(ContainerInterface $services, $requestedName)
     {
@@ -38,10 +38,23 @@ class CustomVocabFactory implements AbstractFactoryInterface
     }
 
     /**
+     * Get a custom vocab, all of them being loaded in one query the first time.
+     *
      * @return \CustomVocab\Api\Representation\CustomVocabRepresentation|false
      */
     protected function vocab(ContainerInterface $services, int $id)
     {
+        if ($this->vocabs === null) {
+            $this->vocabs = [];
+            $adapter = $services->get('Omeka\ApiAdapterManager')->get('custom_vocabs');
+            $entities = $services->get('Omeka\EntityManager')
+                ->getRepository(\CustomVocab\Entity\CustomVocab::class)
+                ->findAll();
+            foreach ($entities as $entity) {
+                $this->vocabs[$entity->getId()] = $adapter->getRepresentation($entity);
+            }
+        }
+        // A vocab may be created after the first call.
         if (!array_key_exists($id, $this->vocabs)) {
             try {
                 $this->vocabs[$id] = $services->get('Omeka\ApiManager')->read('custom_vocabs', $id)->getContent();
