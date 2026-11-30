@@ -201,13 +201,11 @@ class Module extends AbstractModule
         $vocabName = 'customvocab:' . $vocab->getId();
         $conn = $this->getServiceLocator()->get('Omeka\Connection');
 
-        $stmt = $conn->prepare('UPDATE value SET type = "literal" WHERE type = ?');
-        $stmt->bindValue(1, $vocabName);
-        $stmt->execute();
-
-        $stmt = $conn->prepare('UPDATE resource_template_property SET data_type = NULL WHERE data_type = ?');
-        $stmt->bindValue(1, $vocabName);
-        $stmt->execute();
+        // Same order than on uninstall: a uri may have a label.
+        $conn->executeStatement('UPDATE value SET type = "uri" WHERE type = ? AND uri IS NOT NULL', [$vocabName]);
+        $conn->executeStatement('UPDATE value SET type = "resource:item" WHERE type = ? AND value_resource_id IS NOT NULL', [$vocabName]);
+        $conn->executeStatement('UPDATE value SET type = "literal" WHERE type = ?', [$vocabName]);
+        $conn->executeStatement('UPDATE resource_template_property SET data_type = NULL WHERE data_type = ?', [$vocabName]);
     }
 
     /**
