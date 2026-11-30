@@ -18,6 +18,11 @@ class CustomVocabSelect extends Select
      */
     protected $api;
 
+    /**
+     * @var array|null
+     */
+    protected $computedValueOptions;
+
     public function getInputSpecification(): array
     {
         $inputSpecification = parent::getInputSpecification();
@@ -25,25 +30,30 @@ class CustomVocabSelect extends Select
         return $inputSpecification;
     }
 
+    public function setOptions(iterable $options)
+    {
+        $this->computedValueOptions = null;
+        return parent::setOptions($options);
+    }
+
+    public function setOption(string $key, $value)
+    {
+        $this->computedValueOptions = null;
+        return parent::setOption($key, $value);
+    }
+
     public function getValueOptions(): array
     {
-        /**
-         * @var \CustomVocab\Api\Representation\CustomVocabRepresentation $customVocab
-         */
-
-        static $computeds = [];
-
-        ksort($this->options);
-        $hash = md5(serialize($this->options));
-        if (isset($computeds[$hash])) {
-            return $computeds[$hash];
+        // Avoid a recursive loop, since setValueOptions() may call this method.
+        if ($this->computedValueOptions !== null) {
+            return $this->computedValueOptions;
         }
-
-        $computeds[$hash] = [];
+        $this->computedValueOptions = [];
 
         $customVocabId = $this->getOption('custom_vocab_id');
 
         try {
+            /** @var \CustomVocab\Api\Representation\CustomVocabRepresentation $customVocab */
             $customVocab = $this->api->read('custom_vocabs', $customVocabId)->getContent();
         } catch (\Omeka\Api\Exception\NotFoundException $e) {
             return [];
@@ -56,9 +66,8 @@ class CustomVocabSelect extends Select
             $valueOptions = $prependValueOptions + $valueOptions;
         }
 
-        $computeds[$hash] = $valueOptions;
-
         $this->setValueOptions($valueOptions);
+        $this->computedValueOptions = $valueOptions;
         return $valueOptions;
     }
 
