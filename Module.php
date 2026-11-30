@@ -169,6 +169,15 @@ class Module extends AbstractModule
             'entity.remove.pre',
             [$this, 'setVocabTypeToDefaultState']
         );
+        // The values of the vocabs are cached for the data types and the
+        // selects.
+        foreach (['api.create.post', 'api.update.post', 'api.delete.post'] as $eventName) {
+            $sharedEventManager->attach(
+                \CustomVocab\Api\Adapter\CustomVocabAdapter::class,
+                $eventName,
+                [\CustomVocab\Service\DataType\CustomVocabFactory::class, 'resetCache']
+            );
+        }
         $sharedEventManager->attach(
             '*',
             'csv_import.config',
