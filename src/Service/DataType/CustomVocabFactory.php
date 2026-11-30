@@ -9,11 +9,19 @@ use Omeka\Api\Exception\NotFoundException;
 class CustomVocabFactory implements AbstractFactoryInterface
 {
     /**
-     * The data types are not shared, so the vocabs are read once by request.
+     * The vocabs are read in one query for all the data types.
      *
-     * @var array|null Representations or false when not found, by id.
+     * @var array|null Entities or false when not found, by id.
      */
-    protected $vocabs;
+    protected static $vocabs;
+
+    /**
+     * Reset the vocabs read, for example after an update in a long process.
+     */
+    public static function resetCache(): void
+    {
+        self::$vocabs = null;
+    }
 
     public function canCreate(ContainerInterface $services, $requestedName)
     {
@@ -38,30 +46,27 @@ class CustomVocabFactory implements AbstractFactoryInterface
     }
 
     /**
-     * Get a custom vocab, all of them being loaded in one query the first time.
+     * Get a custom vocab, all of them being loaded in one query.
      *
      * @return \CustomVocab\Api\Representation\CustomVocabRepresentation|false
      */
     protected function vocab(ContainerInterface $services, int $id)
     {
-        if ($this->vocabs === null) {
-            $this->vocabs = [];
-            $adapter = $services->get('Omeka\ApiAdapterManager')->get('custom_vocabs');
-            $entities = $services->get('Omeka\EntityManager')
-                ->getRepository(\CustomVocab\Entity\CustomVocab::class)
-                ->findAll();
-            foreach ($entities as $entity) {
-                $this->vocabs[$entity->getId()] = $adapter->getRepresentation($entity);
+        $entityManager = $services->get('Omeka\EntityManager');
+        // The entity manager may be cleared in a job, or a vocab may be deleted
+        // or created after the first call, so the vocabs are read again.
+        if (self::$vocabs === null
+            || !array_key_exists($id, self::$vocabs)
+            || (self::$vocabs[$id] && !$entityManager->contains(self::$vocabs[$id]))
+        ) {
+            self::$vocabs = [];
+            foreach ($entityManager->getRepository(\CustomVocab\Entity\CustomVocab::class)->findAll() as $entity) {
+                self::$vocabs[$entity->getId()] = $entity;
             }
+            self::$vocabs[$id] ??= false;
         }
-        // A vocab may be created after the first call.
-        if (!array_key_exists($id, $this->vocabs)) {
-            try {
-                $this->vocabs[$id] = $services->get('Omeka\ApiManager')->read('custom_vocabs', $id)->getContent();
-            } catch (NotFoundException $e) {
-                $this->vocabs[$id] = false;
-            }
-        }
-        return $this->vocabs[$id];
+        return self::$vocabs[$id]
+            ? $services->get('Omeka\ApiAdapterManager')->get('custom_vocabs')->getRepresentation(self::$vocabs[$id])
+            : false;
     }
 }
