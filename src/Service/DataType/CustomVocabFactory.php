@@ -21,6 +21,7 @@ class CustomVocabFactory implements AbstractFactoryInterface
     public static function resetCache(): void
     {
         self::$vocabs = null;
+        \CustomVocab\Form\Element\CustomVocabSelect::resetCache();
     }
 
     public function canCreate(ContainerInterface $services, $requestedName)

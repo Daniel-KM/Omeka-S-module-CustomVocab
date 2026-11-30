@@ -23,6 +23,21 @@ class CustomVocabSelect extends Select
      */
     protected $computedValueOptions;
 
+    /**
+     * Values of the vocabs by vocab and options, shared by all the elements.
+     *
+     * @var array
+     */
+    protected static $vocabValues = [];
+
+    /**
+     * Reset the values of the vocabs, for example after an update.
+     */
+    public static function resetCache(): void
+    {
+        self::$vocabValues = [];
+    }
+
     public function getInputSpecification(): array
     {
         $inputSpecification = parent::getInputSpecification();
@@ -50,16 +65,24 @@ class CustomVocabSelect extends Select
         }
         $this->computedValueOptions = [];
 
-        $customVocabId = $this->getOption('custom_vocab_id');
-
-        try {
-            /** @var \CustomVocab\Api\Representation\CustomVocabRepresentation $customVocab */
-            $customVocab = $this->api->read('custom_vocabs', $customVocabId)->getContent();
-        } catch (\Omeka\Api\Exception\NotFoundException $e) {
-            return [];
+        // The same vocab may be used in several elements of a page, for example
+        // in the templates of the resource form and of the value annotations.
+        $options = $this->getOptions();
+        unset($options['prepend_value_options']);
+        $key = json_encode($options);
+        $valueOptions = $key === false ? null : (self::$vocabValues[$key] ?? null);
+        if ($valueOptions === null) {
+            try {
+                /** @var \CustomVocab\Api\Representation\CustomVocabRepresentation $customVocab */
+                $customVocab = $this->api->read('custom_vocabs', $this->getOption('custom_vocab_id'))->getContent();
+            } catch (\Omeka\Api\Exception\NotFoundException $e) {
+                return [];
+            }
+            $valueOptions = $customVocab->listValues($options);
+            if ($key !== false) {
+                self::$vocabValues[$key] = $valueOptions;
+            }
         }
-
-        $valueOptions = $customVocab->listValues($this->getOptions());
 
         $prependValueOptions = $this->getOption('prepend_value_options');
         if (is_array($prependValueOptions)) {
