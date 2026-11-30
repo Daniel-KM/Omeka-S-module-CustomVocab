@@ -129,22 +129,20 @@ class CustomVocabRepresentation extends AbstractEntityRepresentation
         if (!$itemSet) {
             return null;
         }
-        $api = $this->getServiceLocator()->get('Omeka\ApiManager');
-        $query = ['item_set_id' => $itemSet->getId()];
+        // The titles are fetched in scalar queries instead of loading each item,
+        // so the event "rep.resource.display_title" is skipped.
+        $services = $this->getServiceLocator();
+        $titles = $services->get('Omeka\ApiManager')
+            ->search('items', ['item_set_id' => $itemSet->getId()], ['returnScalar' => 'title'])
+            ->getContent();
         $lang = $this->lang();
-        if ($lang) {
-            // The title in the language of the vocab requires the values.
-            $result = [];
-            foreach ($api->search('items', $query)->getContent() as $item) {
-                $result[$item->id()] = $item->displayTitle(null, $lang);
-            }
-        } else {
-            // The stored titles are fetched in a single scalar query.
-            $untitled = $this->getTranslator()->translate('[Untitled]');
-            $result = array_map(
-                fn ($title) => (string) $title === '' ? $untitled : $title,
-                $api->search('items', $query, ['returnScalar' => 'title'])->getContent()
-            );
+        if ($lang && $titles) {
+            $titles = $this->titlesInLanguage(array_keys($titles), $lang) + $titles;
+        }
+        $untitled = $this->getTranslator()->translate('[Untitled]');
+        $result = [];
+        foreach ($titles as $itemId => $title) {
+            $result[$itemId] = (string) $title === '' ? $untitled : $title;
         }
         if (!empty($options['append_id_to_title'])) {
             $label = $this->getTranslator()->translate('%1$s (#%2$s)'); // @translate
@@ -154,6 +152,40 @@ class CustomVocabRepresentation extends AbstractEntityRepresentation
         }
         natcasesort($result);
         return $result;
+    }
+
+    /**
+     * Get the first title of items in a language, like displayTitle().
+     *
+     * @return array Titles by item id, only for the items with such a title.
+     */
+    protected function titlesInLanguage(array $itemIds, string $lang): array
+    {
+        $services = $this->getServiceLocator();
+        $titleId = (int) $services->get('Omeka\Connection')->fetchOne(
+            'SELECT p.id FROM property p JOIN vocabulary v ON v.id = p.vocabulary_id WHERE v.prefix = "dcterms" AND p.local_name = "title"'
+        );
+        $isPublic = $services->get('Omeka\Acl')->userIsAllowed(\Omeka\Entity\Resource::class, 'view-all')
+            ? ''
+            : 'AND v.is_public = 1';
+        $sql = <<<SQL
+            SELECT v.resource_id, v.value
+            FROM value v
+            JOIN resource r ON r.id = v.resource_id
+            LEFT JOIN resource_template rt ON rt.id = r.resource_template_id
+            WHERE v.resource_id IN (:ids)
+                AND v.property_id = COALESCE(rt.title_property_id, :title_id)
+                AND v.lang = :lang
+                AND v.value IS NOT NULL
+                $isPublic
+            ORDER BY v.id DESC
+            SQL;
+        // Ordered descending, so the first value of each item is kept.
+        return $services->get('Omeka\Connection')->executeQuery(
+            $sql,
+            ['ids' => array_map('intval', $itemIds), 'title_id' => $titleId, 'lang' => $lang],
+            ['ids' => \Doctrine\DBAL\Connection::PARAM_INT_ARRAY]
+        )->fetchAllKeyValue();
     }
 
     /**
